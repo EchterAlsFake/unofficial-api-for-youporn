@@ -1,27 +1,6 @@
 import pytest
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlsplit
 from youporn_api import api
-
-
-def test_search_query_is_one_value():
-    client = object.__new__(api.Client)
-    client.core = object()
-    with patch.object(api, "scrape_stream") as stream:
-        client.search_videos("a&b/# 日本", pages=2)
-    urls = stream.call_args.kwargs["target_page_urls"]
-    assert len(urls) == len(set(urls)) == 2
-    for url in urls:
-        assert parse_qs(urlsplit(url).query)["query"] == ["a&b/# 日本"]
-        assert not urlsplit(url).fragment
-
-
-def test_default_search_has_a_page():
-    client = object.__new__(api.Client)
-    client.core = object()
-    with patch.object(api, "scrape_stream") as stream:
-        client.search_videos("test")
-    assert len(stream.call_args.kwargs["target_page_urls"]) == 1
 
 
 @pytest.mark.parametrize(

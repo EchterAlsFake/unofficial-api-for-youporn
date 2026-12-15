@@ -26,6 +26,7 @@
 | **HLS/RAW Downloading** | Support for both HLS-based and RAW/direct downloading with quality selection and fallbacks |
 | **Pornstar & Channel Profiles** | Fetch pornstar/user/channel profiles including total video count, and query their video lists |
 | **Collection Fetching** | Fetch and iterate through YouPorn collections and their videos |
+| **Signed-in Account** | Read your collections, favorite videos, performer and channel subscriptions, and watch history using session cookies |
 | **Video Search** | Search videos with advanced filters (relevance, duration minimum/maximum, resolution) |
 | **Async-First** | Fully asynchronous (`async` / `await`) built on top of `asyncio` |
 | **Built-in Caching** | Automatic response caching with configurable limits to reduce redundant network requests |

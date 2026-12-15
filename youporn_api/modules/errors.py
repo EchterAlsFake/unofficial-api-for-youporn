@@ -1,5 +1,6 @@
 from base_api.modules.errors import (
     ScraperException,
+    LoginFailed,
     RegionBlocked,
     NotFound,
     NetworkError,
@@ -20,6 +21,7 @@ class DataNotLoadedError(ScraperException):
 
 
 __all__ = [
+    "LoginFailed",
     "VideoUnavailable",
     "RegionBlocked",
     "NotFound",

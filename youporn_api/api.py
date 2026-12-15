@@ -9,9 +9,14 @@ import json
 import asyncio
 import logging
 import argparse
+from http.cookiejar import CookieJar
 from urllib.parse import unquote, quote_plus, urljoin
 
 from youporn_api.modules import errors as provider_errors
+from youporn_api.modules.account import (
+    ORIGIN, AccountReader, SessionCookies, dashboard_page, dashboard_rows,
+    history_rows, profile_path,
+)
 from base_api import replace_url_path, update_url_query
 from urllib.parse import urlsplit
 from base_api import profile_base_url
@@ -474,6 +479,9 @@ class Video(BaseMedia):
     pornstars_urls: list[str] | None = media_field("html")
     performers: list[dict] | None = media_field("html")
 
+    # Reported on the favorites dashboard.
+    is_private: bool | None = None
+
     # Available from HTML or iterator
     uploader_id: str | None = media_field("html", default=None)
     uploader_status: str | None = None
@@ -725,14 +733,99 @@ class Video(BaseMedia):
             return pornstar
 
 
+class Account:
+    """Read the signed-in user's dashboard with their YouPorn session cookies."""
+
+    def __init__(self, core: BaseCore, cookies: SessionCookies):
+        self._reader = AccountReader(core, cookies)
+
+    async def verify_session(self) -> None:
+        """Check the signed-in profile without loading any personal listings."""
+        profile_path(await self._reader.fetch_text(ORIGIN + "/"))
+
+    def copy_session_cookies(self) -> CookieJar:
+        """Return a scoped copy for callers that manage session storage."""
+        return self._reader.copy_cookies()
+
+    def clear_session(self) -> None:
+        """Remove cookies from this handle and the media objects it issued."""
+        self._reader.clear_cookies()
+
+    async def _dashboard(self, tabs, pages, iterator_config, start_page):
+        path = profile_path(await self._reader.fetch_text(ORIGIN + "/"))
+        for tab, selection, model in tabs:
+            base = f"{ORIGIN}{path}{tab}-data/"
+
+            def numbered_url(page):
+                return update_url_query(base, f=selection, page=page)
+
+            stream = paginated_stream(
+                core=self._reader, constructor=model,
+                item_extractor=partial(dashboard_rows, tab=tab),
+                page_info=dashboard_page, page_url=numbered_url, verify_first=True,
+                pages=pages, start_page=start_page,
+                iterator_config=iterator_config or make_iterator_config(load_specific_sources=()),
+            )
+            async with stream:
+                async for result in stream:
+                    yield result
+
+    def get_collections(
+        self, pages: int | str = 1, iterator_config: IteratorConfig | None = None,
+        *, start_page: int = 1,
+    ) -> AsyncGenerator[ScrapeResult[Collection], None]:
+        validate_pagination(pages, start_page)
+        return self._dashboard([("collections", "my", Collection)], pages, iterator_config, start_page)
+
+    def get_favorites(
+        self, pages: int | str = 1, iterator_config: IteratorConfig | None = None,
+        *, start_page: int = 1,
+    ) -> AsyncGenerator[ScrapeResult[Video], None]:
+        validate_pagination(pages, start_page)
+        return self._dashboard([("videos", "favorited", Video)], pages, iterator_config, start_page)
+
+    def get_subscriptions(
+        self, pages: int | str = 1, iterator_config: IteratorConfig | None = None,
+        *, start_page: int = 1, kind: Literal["all", "pornstars", "channels"] = "all",
+    ) -> AsyncGenerator[ScrapeResult[Pornstar | Channel], None]:
+        """Yield subscribed performers, then channels. Page limits apply per tab."""
+        validate_pagination(pages, start_page)
+        if kind not in {"all", "pornstars", "channels"}:
+            raise ValueError("kind must be 'all', 'pornstars', or 'channels'")
+        tabs = [(tab, "recent", model) for tab, model in (("pornstars", Pornstar), ("channels", Channel))
+                if kind in {"all", tab}]
+        return self._dashboard(tabs, pages, iterator_config, start_page)
+
+    def get_history(
+        self, pages: int | str = 1, iterator_config: IteratorConfig | None = None,
+        *, start_page: int = 1,
+    ) -> AsyncGenerator[ScrapeResult[Video], None]:
+        url = ORIGIN + "/watch-history/"
+
+        def page_url(page):
+            return url if page == 1 else update_url_query(url, page=page)
+
+        return paginated_stream(
+            core=self._reader, constructor=Video, item_extractor=history_rows,
+            iterator_config=iterator_config or make_iterator_config(load_specific_sources=()),
+            page_url=page_url, page_info=partial(linked_page, page_url=page_url),
+            pages=pages, start_page=start_page, verify_first=True,
+        )
+
+
 class Client:
     def __init__(self, core: BaseCore | None = None):
         if core is None:
             core = BaseCore()
         self.core = core
+        self.account: Account | None = None
         self.core.initialize_session()
         assert isinstance(self.core.session, AsyncSession)
         self.core.session.headers.update(headers)
+
+    def get_account(self, cookies: SessionCookies) -> Account:
+        self.account = Account(self.core, cookies)
+        return self.account
 
     async def get_video(self, url: str, load_html: bool = True) -> Video:
         video = Video(url=url, core=self.core)

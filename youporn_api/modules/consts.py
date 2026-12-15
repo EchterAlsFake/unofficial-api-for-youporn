@@ -30,12 +30,15 @@ BPS_FALLBACK = {
 }
 
 def extractor_html(content: str, base_url: str = "https://www.youporn.com"):
-    results = []
     lexbor = LexborHTMLParser(content)
-    selector = "article.video-box.pc.js_video-box.js-pop"
     main_container = (lexbor.css_first("div.full-row-thumbs")
                       or lexbor.css_first("div.three-thumbs-row") or lexbor)
-    videos_container = main_container.css(selector)
+    return extract_video_cards(main_container, base_url)
+
+
+def extract_video_cards(container, base_url: str):
+    results = []
+    videos_container = container.css("article.video-box.pc.js_video-box.js-pop")
 
     # Fetch content from HTML, if page = 0, to reduce one network request
     for video_object in videos_container:

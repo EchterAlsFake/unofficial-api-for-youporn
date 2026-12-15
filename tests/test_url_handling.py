@@ -1,44 +1,52 @@
-"""Offline regressions for URL identity, pagination and listing contracts."""
+"""Offline checks for the URLs requested by the provider's listing streams."""
 
 import unittest
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
+from urllib.parse import parse_qs, urlencode, urlsplit
 
-from youporn_api import api as api
-
-
-class EmptyStream:
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *args):
-        pass
-
-    def __aiter__(self):
-        return self
-
-    async def __anext__(self):
-        raise StopAsyncIteration
+from youporn_api import api
 
 
 class UrlHandlingTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.core = await self.enterAsyncContext(api.BaseCore())
+        self.listing_only = api.make_iterator_config(load_specific_sources=())
+
+    async def listing_urls(self, stream, next_query):
+        def card(number):
+            return (
+                f'<article class="video-box pc js_video-box js-pop" data-video-id="{number}" '
+                f'aria-label="Example {number}"><a href="/watch/{number}/example/"></a></article>'
+            )
+
+        pages = [card(1) + f'<a href="?{urlencode(next_query)}">2</a>', card(2)]
+        with patch.object(self.core, "fetch_text", AsyncMock(side_effect=pages)) as fetch:
+            videos = [result.unwrap() async for result in stream]
+        self.assertEqual(len(videos), fetch.await_count)
+        return [call.args[0] for call in fetch.await_args_list]
+
+    async def test_search_query_is_one_value(self):
+        query = "a&b/# 日本"
+        stream = api.Client(self.core).search_videos(query, pages=2, iterator_config=self.listing_only)
+        urls = await self.listing_urls(stream, {"query": query, "page": 2})
+        self.assertEqual(len(urls), 2)
+        for page, url in enumerate(urls, 1):
+            parts = urlsplit(url)
+            self.assertEqual(parse_qs(parts.query), {"query": [query], "page": [str(page)]})
+            self.assertFalse(parts.fragment)
+
+    async def test_default_search_has_a_page(self):
+        stream = api.Client(self.core).search_videos("test", iterator_config=self.listing_only)
+        urls = await self.listing_urls(stream, {"query": "test", "page": 2})
+        self.assertEqual(urls, ["https://www.youporn.com/search/?query=test&page=1"])
+
     async def test_filtered_profile_fetches_two_distinct_pages(self):
         media = api.Channel(
-            url="https://de.youporn.com/channel/Example/duration/?quality=hd&page=9#videos", core=object()
+            url="https://de.youporn.com/channel/Example/duration/?quality=hd&page=9#videos",
+            core=self.core,
         )
-        capture = Mock(return_value=EmptyStream())
-        from contextlib import ExitStack
-
-        with ExitStack() as stack:
-            for name in ("scrape_stream", "_scrape_stream"):
-                if hasattr(api, name):
-                    stack.enter_context(patch.object(api, name, capture))
-            if hasattr(api, "Helper"):
-                stack.enter_context(patch.object(api, "Helper", lambda **kwargs: SimpleNamespace(iterator=capture)))
-            stack.enter_context(patch.object(api.Channel, "get_field", AsyncMock(return_value=2)))
-            async for _ in media.videos(pages=2):
-                pass
-        urls = capture.call_args.kwargs["target_page_urls"]
+        stream = media.videos(pages=2, iterator_config=self.listing_only)
+        urls = await self.listing_urls(stream, {"quality": "hd", "page": 2})
         self.assertEqual(
             urls,
             [

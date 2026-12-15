@@ -1,3 +1,8 @@
+# 2.1.0
+
+- Access your collections, favorites, performer and channel subscriptions, and watch history with `Client.get_account(cookies)`.
+- Verify a session, export a scoped cookie jar, and clear session cookies from the account handle and its media objects.
+
 # 2.0.0
 
 Release 2.0.0
