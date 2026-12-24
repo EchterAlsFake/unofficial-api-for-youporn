@@ -53,7 +53,11 @@ def extract_video_cards(container, base_url: str):
         uploader_type = video_object.attributes.get("data-uploader-type")
         uploader_name = video_object.attributes.get("data-uploader-name")
         title = video_object.attributes.get("aria-label")
-        author_link = urljoin(base_url, video_object.css_first("a.author-title-text").attributes.get("href") or "") if video_object.css_first("a.author-title-text") else None
+        author = video_object.css_first("a.author-title-text[href]")
+        author_link = urljoin(base_url, author.attributes["href"]) if author else None
+        duration = video_object.css_first(".video-duration span")
+        image = video_object.css_first("img.thumb-image")
+        thumbnail = image and (image.attributes.get("data-src") or image.attributes.get("data-poster"))
         pornstars_urls = [urljoin(base_url, stuff.attributes.get("href") or "") for stuff in video_object.css("a.channel-performer")]
         info_views = video_object.css("span.info-views")
         if len(info_views) >= 2:
@@ -72,8 +76,12 @@ def extract_video_cards(container, base_url: str):
             "author_link": author_link,
             "pornstars_urls": pornstars_urls,
             "views": views,
-            "rating": rating
+            "rating": rating,
         })
+        if duration and (length := duration.text(strip=True)):
+            results[-1]["length"] = length
+        if thumbnail:
+            results[-1]["thumbnail"] = urljoin(base_url, thumbnail)
 
     return results
 

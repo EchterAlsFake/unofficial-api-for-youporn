@@ -474,7 +474,7 @@ class Video(BaseMedia):
     thumbnail: str | None = media_field("html")
     categories: list[str] | None = media_field("html")
     tags: list[str] | None = media_field("html")
-    m3u8_base_url: str | None = media_field("html")
+    m3u8_base_url: str | None = media_field("playback")
     author_link: str | None = media_field("html")
     pornstars_urls: list[str] | None = media_field("html")
     performers: list[dict] | None = media_field("html")
@@ -490,9 +490,10 @@ class Video(BaseMedia):
     video_id: str | None = media_field("html", default=None)
 
     # You don't need this
-    is_hls: bool | None = media_field("html")
+    variants_url: str | None = media_field("html")
+    is_hls: bool | None = media_field("playback")
 
-    loader_methods: ClassVar[dict[str, str]] = {"html": "_load_html"}
+    loader_methods: ClassVar[dict[str, str]] = {"html": "_load_html", "playback": "_load_playback"}
 
     def __post_init__(self):
         match = re.match(r"/embed/(\d+)(?:/|$)", urlsplit(self.url).path)
@@ -508,7 +509,12 @@ class Video(BaseMedia):
             logger.warning(f"Video {self.url} is region blocked")
             raise RegionBlocked(f"The Video: {self.url} is not available in your region!")
 
-        variants_url = await asyncio.to_thread(self._extract_variants_url, html_content)
+        data = await asyncio.to_thread(self._extract_data, html_content)
+        data["variants_url"] = await asyncio.to_thread(self._extract_variants_url, html_content)
+        return data
+
+    async def _load_playback(self) -> dict[str, object]:
+        variants_url = await self.get_field("variants_url")
         m3u8_base_url = None
         is_hls = None
 
@@ -532,12 +538,7 @@ class Video(BaseMedia):
             except Exception as e:
                 logger.exception("Failed to load video stream variants for %s: %s", self.url, e)
 
-        data: dict = await asyncio.to_thread(self._extract_data, html_content)
-        data["m3u8_base_url"] = m3u8_base_url
-        data["is_hls"] = is_hls
-        logger.debug(f"Finished extracting attributes for Video: {data.get('title')}")
-        return data
-
+        return {"m3u8_base_url": m3u8_base_url, "is_hls": is_hls}
 
     @staticmethod
     def _extract_variants_url(html_content: str) -> str | None:
@@ -827,10 +828,13 @@ class Client:
         self.account = Account(self.core, cookies)
         return self.account
 
-    async def get_video(self, url: str, load_html: bool = True) -> Video:
+    async def get_video(self, url: str, load_html: bool = True, *, load_playback: bool = True) -> Video:
+        """Return page metadata first when load_playback is false. Downloads resolve it lazily."""
         video = Video(url=url, core=self.core)
         if load_html:
             await video.load_sources("html")
+            if load_playback:
+                await video.load_sources("playback")
         return video
 
     async def get_pornstar(self, url: str, load_html: bool = True) -> Pornstar:

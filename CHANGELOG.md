@@ -1,3 +1,9 @@
+# 2.2.0 — 2026-12-24
+
+- Keep the duration and thumbnail from video cards and resolve author links when available. The playback source now loads the variants and sets `is_hls` and `m3u8_base_url`. MP4 fallback remains available.
+- Use `await client.get_video(url, load_playback=False)` to defer stream resolution. The default call still loads playback. If you load `"html"` directly, request `await video.load_sources("playback")` before reading stream fields, or let `video.download()` resolve them.
+- Requires `eaf-base-api>=5.1.0`.
+
 # 2.1.0
 
 - Access your collections, favorites, performer and channel subscriptions, and watch history with `Client.get_account(cookies)`.
